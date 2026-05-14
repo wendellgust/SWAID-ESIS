@@ -36,7 +36,7 @@ from mediapipe.tasks.python.vision.core.vision_task_running_mode import (
 
 # FPS do tracking das maos. 20 costuma ficar mais leve e com menos atraso.
 # Se o PC aguentar bem, podes subir para 24 ou 30.
-TRACKING_FPS = 20
+TRACKING_FPS = 30
 
 # Quanto maior o valor, mais depressa a mão segue a câmera.
 # 1.0 = sem suavizacao. Baixa para 0.75 ou 0.65 se tremer muito.

@@ -163,12 +163,22 @@ class MainWindow(QWidget):
 
         painter.fillRect(self.rect(), QColor("#020203"))
 
+        selector_radius = base_radius * self.selector_radius_scale
+        center_radius = base_radius * self.center_plate_radius_scale
+        preview_radius = max(34, min(58, base_radius * 0.07))
+        image_button_x = w - 114
+        image_button_y = h - 84
+        image_button_width = 88
+        preview_x = image_button_x + image_button_width / 2
+        preview_y = min(cy, image_button_y - preview_radius - 24)
+        preview_y = max(preview_radius + 28, preview_y)
+
         self.draw_wave(painter, 70, cy)
-        self.draw_selector(painter, cx, cy, base_radius * self.selector_radius_scale)
-        self.draw_reference_center(painter, cx, cy, base_radius * self.center_plate_radius_scale)
-        self.draw_reference_disc(painter, w - 215, cy + 55, base_radius * 0.07)
+        self.draw_selector(painter, cx, cy, selector_radius)
+        self.draw_reference_center(painter, cx, cy, center_radius)
+        self.draw_reference_disc(painter, preview_x, preview_y, preview_radius)
         self.draw_hands(painter, 250, h - 150, w - 300, h - 150)
-        self.draw_image_button(painter, w - 114, h - 84)
+        self.draw_image_button(painter, image_button_x, image_button_y)
 
     def section_at(self, pos):
         cx, cy = self.width() / 2, self.height() / 2
