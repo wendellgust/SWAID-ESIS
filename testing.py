@@ -2,9 +2,9 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
-_TARGET_FPS = 30
-_GOOD_LATENCY_MS = 50
-_BAD_LATENCY_MS = 100
+_TARGET_FPS = 20
+_GOOD_LATENCY_MS = 200
+_BAD_LATENCY_MS = 1000
 
 
 def _mono(size, bold=False):

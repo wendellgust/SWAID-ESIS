@@ -18,14 +18,14 @@ from mediapipe.tasks.python.vision.hand_landmarker import HandLandmarksConnectio
 
 MODEL_PATH = Path(__file__).with_name("hand_landmarker.task")
 
-CAMERA_WIDTH = 1920
-CAMERA_HEIGHT = 1080
-CAMERA_FPS = 30
+CAMERA_WIDTH = 1280
+CAMERA_HEIGHT = 1920
+CAMERA_FPS = 20
 
 CANVAS_WIDTH = 1280
 CANVAS_HEIGHT = 920
 DISPLAY_FPS = 30
-TARGET_FPS = 24
+TARGET_FPS = 20
 
 DETECTION_WIDTH = 1280
 DETECTION_HEIGHT = 920
@@ -163,7 +163,7 @@ def capture_camera():
 options = HandLandmarkerOptions(
     base_options=BaseOptions(model_asset_path=str(MODEL_PATH)),
     running_mode=VisionTaskRunningMode.LIVE_STREAM,
-    num_hands=2,
+    num_hands=2, #NUMERO MAOS
     min_hand_detection_confidence=0.25,
     min_hand_presence_confidence=0.25,
     min_tracking_confidence=0.25,
