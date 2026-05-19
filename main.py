@@ -1,6 +1,7 @@
 import os
 import sys
 import time
+from collections import deque
 from pathlib import Path
 
 os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from Interface import MainWindow
+from testing import TestingOverlay
 from hand_tracking import (
     CAMERA_FPS,
     CAMERA_HEIGHT,
@@ -76,8 +78,9 @@ AUTO_CALIBRATION_ALPHA = 0.08
 
 
 class HandTrackingThread(QThread):
-    hands_detected = Signal(object, object, bool, object)
+    hands_detected = Signal(object, object, bool, object, float)
     camera_frame_ready = Signal(object)
+    metrics_updated = Signal(dict)
 
     def __init__(self, camera_index=0, parent=None):
         super().__init__(parent)
@@ -93,6 +96,9 @@ class HandTrackingThread(QThread):
         self.last_valid_tracking_at = 0.0
         self.last_left_hand_at = 0.0
         self.last_right_hand_at = 0.0
+        self._camera_frame_times = deque(maxlen=60)
+        self._tracking_frame_times = deque(maxlen=60)
+        self._last_metrics_emit = 0.0
 
     def stop(self):
         self.running = False
@@ -128,6 +134,7 @@ class HandTrackingThread(QThread):
                     time.sleep(0.01)
                     continue
 
+                self._camera_frame_times.append(frame_started)
                 frame = cv2.flip(frame, 1)
                 self.emit_camera_frame(frame)
                 detection_frame, detection_mapping = letterbox_for_detection(frame)
@@ -135,9 +142,11 @@ class HandTrackingThread(QThread):
                     landmarker,
                     preprocess_for_hand_detection(detection_frame),
                 )
+                self._tracking_frame_times.append(time.monotonic())
 
                 if not result.hand_landmarks:
-                    self.emit_held_or_empty_hands()
+                    self.emit_held_or_empty_hands(frame_started)
+                    self._emit_metrics_if_due()
                     self.sleep_until_next_frame(frame_started)
                     continue
 
@@ -189,8 +198,10 @@ class HandTrackingThread(QThread):
                     self.smoothed_right_hand,
                     blue_hand_closed,
                     self.smoothed_cursor,
+                    frame_started,
                 )
                 self.last_valid_tracking_at = time.monotonic()
+                self._emit_metrics_if_due()
 
                 self.sleep_until_next_frame(frame_started)
 
@@ -204,7 +215,7 @@ class HandTrackingThread(QThread):
         self.last_camera_frame_emit = now
         self.camera_frame_ready.emit(frame_to_qimage(frame))
 
-    def emit_held_or_empty_hands(self):
+    def emit_held_or_empty_hands(self, frame_started):
         now = time.monotonic()
         left_hand = (
             self.smoothed_left_hand
@@ -224,7 +235,22 @@ class HandTrackingThread(QThread):
             self.smoothed_cursor = None
             self.left_hand_closed_started_at = None
 
-        self.hands_detected.emit(left_hand, right_hand, False, cursor)
+        self.hands_detected.emit(left_hand, right_hand, False, cursor, frame_started)
+
+    def _fps_from_times(self, times):
+        if len(times) < 2:
+            return 0.0
+        return (len(times) - 1) / (times[-1] - times[0])
+
+    def _emit_metrics_if_due(self):
+        now = time.monotonic()
+        if now - self._last_metrics_emit < 0.5:
+            return
+        self._last_metrics_emit = now
+        self.metrics_updated.emit({
+            "camera_fps": self._fps_from_times(self._camera_frame_times),
+            "tracking_fps": self._fps_from_times(self._tracking_frame_times),
+        })
 
     def detect_hands(self, landmarker, detection_frame):
         rgb_frame = cv2.cvtColor(detection_frame, cv2.COLOR_BGR2RGB)
@@ -720,7 +746,21 @@ def main():
     window.show()
     initial_camera = default_camera_source()
 
-    def update_interface(left_hand, right_hand, blue_hand_closed, cursor_point):
+    overlay = TestingOverlay(window)
+    overlay.setGeometry(window.rect())
+
+    perf = {"camera_fps": 0.0, "tracking_fps": 0.0}
+
+    def toggle_testing():
+        overlay.setGeometry(window.rect())
+        overlay.setVisible(not overlay.isVisible())
+
+    window.testing_toggle.connect(toggle_testing)
+
+    def update_interface(left_hand, right_hand, blue_hand_closed, cursor_point, frame_capture_time):
+        latency_ms = (time.monotonic() - frame_capture_time) * 1000
+        overlay.update_stats(perf["camera_fps"], perf["tracking_fps"], latency_ms)
+
         width = window.width()
         height = window.height()
         cursor = None
@@ -734,6 +774,10 @@ def main():
             blue_hand_closed,
             cursor,
         )
+
+    def on_metrics_updated(metrics):
+        perf["camera_fps"] = metrics.get("camera_fps", 0.0)
+        perf["tracking_fps"] = metrics.get("tracking_fps", 0.0)
 
     state = {
         "tracking_camera": initial_camera,
@@ -761,6 +805,7 @@ def main():
         tracker = HandTrackingThread(camera_index)
         tracker.hands_detected.connect(update_interface)
         tracker.camera_frame_ready.connect(update_center_from_tracking)
+        tracker.metrics_updated.connect(on_metrics_updated)
         tracker.start()
         state["tracker"] = tracker
         state["tracking_camera"] = camera_index

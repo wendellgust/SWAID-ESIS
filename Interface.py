@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 class MainWindow(QWidget):
     settings_requested = Signal()
+    testing_toggle = Signal()
 
     def __init__(self):
         super().__init__()
@@ -133,6 +134,9 @@ class MainWindow(QWidget):
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_M and not event.isAutoRepeat():
             self.settings_requested.emit()
+            return
+        if event.key() == Qt.Key_I and not event.isAutoRepeat():
+            self.testing_toggle.emit()
             return
         if event.key() == Qt.Key_F and not event.isAutoRepeat():
             self.blue_hand_closed = True
