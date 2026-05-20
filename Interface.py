@@ -1,10 +1,27 @@
 import math
 import sys
 import time
+from pathlib import Path
 
+import numpy as np
+from PIL import Image
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QApplication, QWidget
+
+
+def _load_logo():
+    path = Path(__file__).parent / "LogoFeup.tif"
+    if not path.exists():
+        return None
+    try:
+        img = Image.open(path).convert("RGB")
+        arr = np.array(img, dtype=np.uint8)
+        h, w = arr.shape[:2]
+        qimg = QImage(arr.data, w, h, w * 3, QImage.Format_RGB888).copy()
+        return QPixmap.fromImage(qimg)
+    except Exception:
+        return None
 
 
 class MainWindow(QWidget):
@@ -71,6 +88,8 @@ class MainWindow(QWidget):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.update_animation)
         self.timer.start(16)
+
+        self._logo = _load_logo()
 
     def set_tracked_hands(self, left_hand=None, right_hand=None, blue_hand_closed=False, cursor_point=None):
         self.external_left_hand = left_hand
@@ -169,20 +188,34 @@ class MainWindow(QWidget):
 
         selector_radius = base_radius * self.selector_radius_scale
         center_radius = base_radius * self.center_plate_radius_scale
-        preview_radius = max(34, min(58, base_radius * 0.07))
-        image_button_x = w - 114
-        image_button_y = h - 84
-        image_button_width = 88
-        preview_x = image_button_x + image_button_width / 2
-        preview_y = min(cy, image_button_y - preview_radius - 24)
-        preview_y = max(preview_radius + 28, preview_y)
+        preview_radius = max(100, min(58, base_radius * 0.07))
 
-        self.draw_wave(painter, 70, cy)
+        # Image button → top-right corner
+        image_button_width = 88
+        image_button_x = w - image_button_width - 16
+        image_button_y = 16
+
+        # Preview disc (Chladni) → bottom-right corner
+        preview_x = w - preview_radius - 20
+        preview_y = h - preview_radius - 20
+
+        # Waves at 45° from top-left corner, entering the circle
+        painter.save()
+        painter.rotate(30)
+        self.draw_wave(painter, 0, 0, length=600)
+        painter.restore()
+
         self.draw_selector(painter, cx, cy, selector_radius)
         self.draw_reference_center(painter, cx, cy, center_radius)
         self.draw_reference_disc(painter, preview_x, preview_y, preview_radius)
         self.draw_hands(painter, 250, h - 150, w - 300, h - 150)
         self.draw_image_button(painter, image_button_x, image_button_y)
+
+        # FEUP logo → bottom-left corner
+        if self._logo and not self._logo.isNull():
+            logo_h = 100
+            logo_w = int(logo_h * self._logo.width() / self._logo.height())
+            painter.drawPixmap(16, h - logo_h - 16, logo_w, logo_h, self._logo)
 
     def section_at(self, pos):
         cx, cy = self.width() / 2, self.height() / 2
@@ -198,9 +231,8 @@ class MainWindow(QWidget):
         angle = (-math.degrees(math.atan2(dy, dx)) + 360) % 360
         return int(angle // 60) % 6
 
-    def draw_wave(self, painter, x0, y0):
+    def draw_wave(self, painter, x0, y0, length=485):
         wave_count = 4
-        length = 485
         amplitude = 28 + 12 * self.wave_amplitude
         spacing = 44
         wave_number = 0.055
