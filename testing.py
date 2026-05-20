@@ -1,6 +1,24 @@
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
+
+
+def _load_logo():
+    path = Path(__file__).parent / "LogoFeup.tif"
+    if not path.exists():
+        return None
+    try:
+        img = Image.open(path).convert("RGB")
+        arr = np.array(img, dtype=np.uint8)
+        h, w = arr.shape[:2]
+        qimg = QImage(arr.data, w, h, w * 3, QImage.Format_RGB888).copy()
+        return QPixmap.fromImage(qimg)
+    except Exception:
+        return None
 
 _TARGET_FPS = 20
 _GOOD_LATENCY_MS = 200
@@ -22,6 +40,7 @@ class TestingOverlay(QWidget):
         self.camera_fps = 0.0
         self.tracking_fps = 0.0
         self.camera_to_ui_ms = 0.0
+        self._logo = _load_logo()
 
     def update_stats(self, camera_fps, tracking_fps, camera_to_ui_ms):
         if self.parent():
@@ -44,6 +63,13 @@ class TestingOverlay(QWidget):
         painter.setPen(QColor("#00d9e8"))
         painter.setFont(_mono(28, bold=True))
         painter.drawText(QRectF(0, 28, w, 64), Qt.AlignCenter, "PERFORMANCE TESTING")
+
+        # Logo (top-right corner)
+        if self._logo and not self._logo.isNull():
+            logo_h = 58
+            logo_w = int(logo_h * self._logo.width() / self._logo.height())
+            margin = 18
+            painter.drawPixmap(w - logo_w - margin, margin, logo_w, logo_h, self._logo)
 
         # Divider
         painter.setPen(QPen(QColor("#1a2030"), 1))
