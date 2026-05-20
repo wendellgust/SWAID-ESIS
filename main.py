@@ -98,6 +98,8 @@ class HandTrackingThread(QThread):
         self.last_right_hand_at = 0.0
         self._camera_frame_times = deque(maxlen=60)
         self._tracking_frame_times = deque(maxlen=60)
+        self._live_frame_times = deque(maxlen=30)
+        self._detection_results = deque(maxlen=60)
         self._last_metrics_emit = 0.0
 
     def stop(self):
@@ -143,6 +145,7 @@ class HandTrackingThread(QThread):
                     preprocess_for_hand_detection(detection_frame),
                 )
                 self._tracking_frame_times.append(time.monotonic())
+                self._detection_results.append(1 if result.hand_landmarks else 0)
 
                 if not result.hand_landmarks:
                     self.emit_held_or_empty_hands(frame_started)
@@ -213,6 +216,7 @@ class HandTrackingThread(QThread):
             return
 
         self.last_camera_frame_emit = now
+        self._live_frame_times.append(now)
         self.camera_frame_ready.emit(frame_to_qimage(frame))
 
     def emit_held_or_empty_hands(self, frame_started):
@@ -247,9 +251,15 @@ class HandTrackingThread(QThread):
         if now - self._last_metrics_emit < 0.5:
             return
         self._last_metrics_emit = now
+        detection_rate = (
+            sum(self._detection_results) / len(self._detection_results)
+            if self._detection_results else 0.0
+        )
         self.metrics_updated.emit({
             "camera_fps": self._fps_from_times(self._camera_frame_times),
             "tracking_fps": self._fps_from_times(self._tracking_frame_times),
+            "live_fps": self._fps_from_times(self._live_frame_times),
+            "detection_rate": detection_rate,
         })
 
     def detect_hands(self, landmarker, detection_frame):
@@ -749,7 +759,7 @@ def main():
     overlay = TestingOverlay(window)
     overlay.setGeometry(window.rect())
 
-    perf = {"camera_fps": 0.0, "tracking_fps": 0.0}
+    perf = {"camera_fps": 0.0, "tracking_fps": 0.0, "live_fps": 0.0, "detection_rate": 0.0}
 
     def toggle_testing():
         overlay.setGeometry(window.rect())
@@ -759,7 +769,15 @@ def main():
 
     def update_interface(left_hand, right_hand, blue_hand_closed, cursor_point, frame_capture_time):
         latency_ms = (time.monotonic() - frame_capture_time) * 1000
-        overlay.update_stats(perf["camera_fps"], perf["tracking_fps"], latency_ms)
+        hands_visible = (1 if left_hand else 0) + (1 if right_hand else 0)
+        overlay.update_stats({
+            "camera_fps": perf["camera_fps"],
+            "tracking_fps": perf["tracking_fps"],
+            "live_fps": perf["live_fps"],
+            "camera_to_ui_ms": latency_ms,
+            "detection_rate": perf["detection_rate"],
+            "hands_visible": hands_visible,
+        })
 
         width = window.width()
         height = window.height()
@@ -778,6 +796,8 @@ def main():
     def on_metrics_updated(metrics):
         perf["camera_fps"] = metrics.get("camera_fps", 0.0)
         perf["tracking_fps"] = metrics.get("tracking_fps", 0.0)
+        perf["live_fps"] = metrics.get("live_fps", 0.0)
+        perf["detection_rate"] = metrics.get("detection_rate", 0.0)
 
     state = {
         "tracking_camera": initial_camera,
