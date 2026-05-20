@@ -1,3 +1,14 @@
+"""
+SWAID-ESIS — entry point.
+
+Starts the Qt application, spawns HandTrackingThread and (optionally) a separate
+CameraFeedThread for the live-footage center view, and wires them to MainWindow.
+
+Keyboard shortcuts (handled by MainWindow.keyPressEvent):
+    M  —  open camera-selection dialog
+    I  —  toggle performance-diagnostics overlay
+    F  —  hold for sharp-mode (♯)
+"""
 import os
 import sys
 import time
@@ -17,6 +28,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QLabel,
 )
 
 from Interface import MainWindow
@@ -78,6 +90,20 @@ AUTO_CALIBRATION_ALPHA = 0.08
 
 
 class HandTrackingThread(QThread):
+    """Captures camera frames, runs MediaPipe hand detection, and emits results.
+
+    Signals:
+        hands_detected(left, right, blue_closed, cursor, frame_time)
+            Emitted every frame with smoothed hand landmarks (normalized 0–1),
+            a flag for a sustained left-hand close, the right-index cursor point,
+            and the monotonic timestamp when the frame was captured.
+        camera_frame_ready(QImage)
+            Emitted at LIVE_FOOTAGE_FPS for the optional center live view.
+        metrics_updated(dict)
+            Emitted every 0.5 s with camera_fps, tracking_fps, live_fps,
+            detection_rate keys for the diagnostics overlay.
+    """
+
     hands_detected = Signal(object, object, bool, object, float)
     camera_frame_ready = Signal(object)
     metrics_updated = Signal(dict)
@@ -345,6 +371,13 @@ class HandTrackingThread(QThread):
 
 
 class AutoTrackingCalibrator:
+    """EMA-smoothed bounding-box calibrator.
+
+    Observes all hand landmark positions over time and maintains a smoothed
+    mapping from the observed range to [0, 1].  This lets the interface
+    adapt to how far from the camera the user is sitting without manual setup.
+    """
+
     def __init__(self):
         self.observed_min_x = None
         self.observed_max_x = None
@@ -610,10 +643,67 @@ def is_hand_closed_points(points):
     return extended <= 1
 
 
+_DIALOG_STYLE = """
+QDialog {
+    background-color: #0d0f14;
+    color: #c8d4e8;
+    font-family: Arial;
+    font-size: 13px;
+}
+QLabel {
+    color: #7a8faa;
+    font-size: 12px;
+}
+QComboBox {
+    background-color: #1a1e28;
+    color: #c8d4e8;
+    border: 1px solid #2a3a55;
+    border-radius: 5px;
+    padding: 5px 10px;
+    min-width: 220px;
+    font-size: 13px;
+}
+QComboBox:hover {
+    border: 1px solid #00d9e8;
+}
+QComboBox::drop-down {
+    border: none;
+    width: 24px;
+}
+QComboBox QAbstractItemView {
+    background-color: #1a1e28;
+    color: #c8d4e8;
+    border: 1px solid #2a3a55;
+    selection-background-color: #00d9e820;
+    selection-color: #00d9e8;
+}
+QPushButton {
+    background-color: #1a1e28;
+    color: #c8d4e8;
+    border: 1px solid #2a3a55;
+    border-radius: 5px;
+    padding: 6px 20px;
+    font-size: 13px;
+    min-width: 72px;
+}
+QPushButton:hover {
+    background-color: #00d9e820;
+    border: 1px solid #00d9e8;
+    color: #00d9e8;
+}
+QPushButton:pressed {
+    background-color: #00d9e840;
+}
+"""
+
+
 class CameraSettingsDialog(QDialog):
+    """Dark-themed dialog for selecting tracking and center cameras."""
+
     def __init__(self, tracking_camera, center_mode, center_camera, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Cameras")
+        self.setWindowTitle("Câmeras  —  SWAID")
+        self.setStyleSheet(_DIALOG_STYLE)
         self.camera_choices = discover_camera_choices()
 
         self.tracking_camera_combo = QComboBox()
@@ -624,7 +714,7 @@ class CameraSettingsDialog(QDialog):
             self.tracking_camera_combo.addItem(label, source)
             self.center_camera_combo.addItem(label, source)
 
-        self.center_mode_combo.addItem("Simbolo", "symbol")
+        self.center_mode_combo.addItem("Símbolo Chladni", "symbol")
         self.center_mode_combo.addItem("Live footage", "live")
 
         self.tracking_camera_combo.setCurrentIndex(
@@ -639,10 +729,21 @@ class CameraSettingsDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
 
+        hint = QLabel(
+            "Pressiona  <b style='color:#00d9e8'>M</b>  para abrir esta janela   |   "
+            "<b style='color:#00d9e8'>I</b>  para diagnósticos   |   "
+            "<b style='color:#00d9e8'>F</b>  para modo ♯"
+        )
+        hint.setStyleSheet("color: #445566; font-size: 11px; padding-top: 6px;")
+
         layout = QFormLayout(self)
-        layout.addRow("Tracking das maos", self.tracking_camera_combo)
+        layout.setContentsMargins(24, 20, 24, 16)
+        layout.setVerticalSpacing(12)
+        layout.setHorizontalSpacing(16)
+        layout.addRow("Tracking das mãos", self.tracking_camera_combo)
         layout.addRow("Centro", self.center_mode_combo)
-        layout.addRow("Camera do centro", self.center_camera_combo)
+        layout.addRow("Câmera do centro", self.center_camera_combo)
+        layout.addRow("", hint)
         layout.addRow(buttons)
 
     def values(self):

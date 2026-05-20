@@ -1,3 +1,16 @@
+"""
+testing.py — performance diagnostics overlay for SWAID-ESIS.
+
+TestingOverlay is a full-window child widget of MainWindow, hidden by default.
+Press I in the main interface to toggle it.  It renders on top of the main
+window using a semi-transparent background so the hand-tracking is still
+visible behind it.
+
+Metrics shown:
+    Camera FPS, Tracking FPS, Live Feed FPS, UI Update FPS,
+    Camera→UI latency, per-core CPU%, RAM%, detection rate,
+    hands visible, process CPU%.
+"""
 import time
 from collections import deque
 from pathlib import Path
@@ -25,7 +38,7 @@ def _mono(size, bold=False):
 
 
 def _load_logo():
-    path = Path(__file__).parent / "LogoFeup.tif"
+    path = Path(__file__).parent / "assets" / "LogoFeup.tif"
     if not path.exists():
         return None
     try:
@@ -53,6 +66,13 @@ def _status_color(value, good, bad, lower_is_better):
 
 
 class TestingOverlay(QWidget):
+    """Semi-transparent diagnostics overlay drawn on top of MainWindow.
+
+    Call update_stats(dict) every frame to push new metrics in.
+    The widget tracks UI-update FPS itself via an internal deque.
+    psutil readings are throttled to every 0.5 s to avoid overhead.
+    """
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setVisible(False)

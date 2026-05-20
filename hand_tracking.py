@@ -1,3 +1,16 @@
+"""
+hand_tracking.py — standalone camera/detection demo and shared constants.
+
+Constants imported by main.py:
+    CAMERA_WIDTH, CAMERA_HEIGHT, CAMERA_FPS  — camera capture settings
+    CANVAS_WIDTH, CANVAS_HEIGHT              — display canvas size
+    DETECTION_WIDTH, DETECTION_HEIGHT        — MediaPipe input resolution
+    MODEL_PATH                               — path to hand_landmarker.task
+
+Run directly for a quick OpenCV window demo:
+    python hand_tracking.py
+Keys: M = toggle camera background, Q = quit.
+"""
 import os
 import threading
 import time
@@ -16,7 +29,7 @@ from mediapipe.tasks.python.vision.core.vision_task_running_mode import (
 from mediapipe.tasks.python.vision.hand_landmarker import HandLandmarksConnections
 
 
-MODEL_PATH = Path(__file__).with_name("hand_landmarker.task")
+MODEL_PATH = Path(__file__).parent / "models" / "hand_landmarker.task"
 
 CAMERA_WIDTH = 1280
 CAMERA_HEIGHT = 1920

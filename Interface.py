@@ -1,3 +1,16 @@
+"""
+Interface.py — MainWindow for SWAID-ESIS.
+
+Draws the radial note-selector, Chladni plate, animated waves, hand-tracking
+overlay, and FEUP logo.  Waves and glow intensity are driven by the currently
+selected Chladni JSON config in dictionary/.
+
+Keyboard shortcuts (handled here via keyPressEvent):
+    M  —  emit settings_requested signal (opens camera dialog in main.py)
+    I  —  emit testing_toggle signal (shows/hides diagnostics overlay)
+    F  —  hold for blue-hand / sharp mode (♯)
+"""
+import json
 import math
 import sys
 import time
@@ -10,8 +23,26 @@ from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, Q
 from PySide6.QtWidgets import QApplication, QWidget
 
 
+def _load_configs():
+    directory = Path(__file__).parent / "dictionary"
+    if not directory.exists():
+        return []
+    configs = []
+    for path in sorted(directory.glob("*.json")):
+        try:
+            configs.append(json.loads(path.read_text(encoding="utf-8")))
+        except Exception:
+            pass
+    configs.sort(key=lambda c: c.get("id", 0))
+    return configs
+
+
+def _config_channels(config):
+    return config.get("hardware_config", {}).get("channels", []) if config else []
+
+
 def _load_logo():
-    path = Path(__file__).parent / "LogoFeup.tif"
+    path = Path(__file__).parent / "assets" / "LogoFeup.tif"
     if not path.exists():
         return None
     try:
@@ -89,7 +120,13 @@ class MainWindow(QWidget):
         self.timer.timeout.connect(self.update_animation)
         self.timer.start(16)
 
+        self.configs = _load_configs()
         self._logo = _load_logo()
+
+    def current_config(self):
+        if not self.configs:
+            return {}
+        return self.configs[self.selected_section % len(self.configs)]
 
     def set_tracked_hands(self, left_hand=None, right_hand=None, blue_hand_closed=False, cursor_point=None):
         self.external_left_hand = left_hand
@@ -110,8 +147,15 @@ class MainWindow(QWidget):
 
     def update_animation(self):
         self.t += 0.05
-        self.wave_amplitude = 0.50 + 0.45 * abs(math.sin(self.t * 0.9))
-        self.frequency = 2.2 + self.selected_section * 0.42 + math.sin(self.t * 0.4) * 0.35
+        channels = _config_channels(self.current_config())
+        if channels:
+            avg_amp = sum(ch["amplitude"] for ch in channels) / len(channels)
+            avg_freq = sum(ch["frequency_hz"] for ch in channels) / len(channels)
+        else:
+            avg_amp = 1.0
+            avg_freq = 200.0
+        self.wave_amplitude = avg_amp * (0.50 + 0.45 * abs(math.sin(self.t * 0.9)))
+        self.frequency = avg_freq
         self.update_dwell_selection()
         self.update()
 
@@ -134,7 +178,9 @@ class MainWindow(QWidget):
         self.dwell_progress = min(1.0, (now - self.dwell_started_at) / self.dwell_duration)
         if self.dwell_progress >= 1.0:
             self.selected_section = section
-            self.frequency = 2.0 + section * 0.55
+            channels = _config_channels(self.current_config())
+            if channels:
+                self.frequency = sum(ch["frequency_hz"] for ch in channels) / len(channels)
             if self.blue_hand_closed:
                 self.sharp_mode_until = now + 1.5
             self.dwell_progress = 0.0
@@ -199,10 +245,11 @@ class MainWindow(QWidget):
         preview_x = w - preview_radius - 20
         preview_y = h - preview_radius - 20
 
-        # Waves at 45° from top-left corner, entering the circle
+        # Waves at 30° from top-left corner, entering the circle
+        channels = _config_channels(self.current_config())
         painter.save()
         painter.rotate(30)
-        self.draw_wave(painter, 0, 0, length=600)
+        self.draw_wave(painter, 0, 0, length=600, channels=channels)
         painter.restore()
 
         self.draw_selector(painter, cx, cy, selector_radius)
@@ -216,6 +263,36 @@ class MainWindow(QWidget):
             logo_h = 100
             logo_w = int(logo_h * self._logo.width() / self._logo.height())
             painter.drawPixmap(16, h - logo_h - 16, logo_w, logo_h, self._logo)
+
+        # Keyboard shortcut hints — bottom centre
+        hint_y = h - 22
+        hints = [("[M]", "Câmeras"), ("[I]", "Diagnósticos"), ("[F]", "♯ Modo")]
+        total_w = 0
+        key_font = QFont("Arial", 11, QFont.Bold)
+        lbl_font = QFont("Arial", 11)
+        fm_key = painter.fontMetrics()
+        painter.setFont(key_font)
+        fm_key = painter.fontMetrics()
+        painter.setFont(lbl_font)
+        fm_lbl = painter.fontMetrics()
+        sep_gap = 18
+        parts = []
+        for key, label in hints:
+            kw = fm_key.horizontalAdvance(key)
+            lw = fm_lbl.horizontalAdvance("  " + label)
+            parts.append((key, label, kw, lw))
+            total_w += kw + lw
+        total_w += sep_gap * (len(hints) - 1)
+        hx = (w - total_w) / 2
+        for key, label, kw, lw in parts:
+            painter.setFont(key_font)
+            painter.setPen(QColor("#00d9e8"))
+            painter.drawText(QRectF(hx, hint_y - 14, kw, 18), Qt.AlignLeft | Qt.AlignVCenter, key)
+            hx += kw
+            painter.setFont(lbl_font)
+            painter.setPen(QColor("#3a4a5a"))
+            painter.drawText(QRectF(hx, hint_y - 14, lw, 18), Qt.AlignLeft | Qt.AlignVCenter, "  " + label)
+            hx += lw + sep_gap
 
     def section_at(self, pos):
         cx, cy = self.width() / 2, self.height() / 2
@@ -231,21 +308,33 @@ class MainWindow(QWidget):
         angle = (-math.degrees(math.atan2(dy, dx)) + 360) % 360
         return int(angle // 60) % 6
 
-    def draw_wave(self, painter, x0, y0, length=485):
+    def draw_wave(self, painter, x0, y0, length=485, channels=None):
         wave_count = 4
-        amplitude = 28 + 12 * self.wave_amplitude
         spacing = 44
-        wave_number = 0.055
         speed = self.t * 4.0
-        phases = [0.0, math.pi / 2, math.pi, math.pi * 1.5]
+        base_amplitude_px = 20 + 15 * self.wave_amplitude
         colors = [
             QColor("#ff3a9e"), QColor("#cde70b"),
             QColor("#00eaff"), QColor("#ff8500"),
         ]
 
+        # Derive per-channel params from JSON config, or fall back to defaults
+        if channels and len(channels) >= wave_count:
+            ch_amplitudes = [ch["amplitude"] for ch in channels[:wave_count]]
+            # Map audio frequency to visual spatial frequency
+            ch_wave_numbers = [0.025 + 0.060 * (ch["frequency_hz"] / 500.0)
+                               for ch in channels[:wave_count]]
+            ch_phases = [math.radians(ch["phase_deg"]) for ch in channels[:wave_count]]
+        else:
+            ch_amplitudes = [1.0, 1.0, 1.0, 1.0]
+            ch_wave_numbers = [0.055, 0.055, 0.055, 0.055]
+            ch_phases = [0.0, math.pi / 2, math.pi, math.pi * 1.5]
+
         for wave_index in range(wave_count):
             baseline = y0 + (wave_index - 1.5) * spacing
-            phase = phases[wave_index]
+            phase = ch_phases[wave_index]
+            wave_number = ch_wave_numbers[wave_index]
+            amplitude = base_amplitude_px * ch_amplitudes[wave_index]
             color = colors[wave_index]
             points = []
 
@@ -276,7 +365,9 @@ class MainWindow(QWidget):
             painter.drawText(QRectF(x0 - 38, baseline - 10, 32, 20), Qt.AlignRight, f"{wave_index * 90}")
 
     def draw_selector(self, painter, cx, cy, radius):
-        glow_strength = int(45 + 205 * self.wave_amplitude)
+        channels = _config_channels(self.current_config())
+        avg_amplitude = (sum(ch["amplitude"] for ch in channels) / len(channels)) if channels else 1.0
+        glow_strength = int(45 + 205 * self.wave_amplitude * avg_amplitude)
         glow = QRadialGradient(QPointF(cx, cy), radius + 70)
         colors = self.image_colors if self.using_image_mode() else self.section_colors
         glow_color = QColor(colors[self.selected_section])
