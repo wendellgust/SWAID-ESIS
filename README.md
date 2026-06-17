@@ -6,6 +6,11 @@ A interface usa rastreamento de mãos por câmera (MediaPipe) para selecionar fr
 
 ---
 
+# TRANSFER -> https://github.com/swaid-project/swaid-deploy
+
+
+---
+
 ## Requisitos
 
 - Python 3.10+
